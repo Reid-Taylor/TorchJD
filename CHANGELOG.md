@@ -15,6 +15,15 @@ changelog does not include internal changes that do not affect the user.
   scalarization with a cosine-similarity penalty pulling the vector of values toward a preference
   direction.
 
+### Changed
+
+- `UPGradWeighting` and `DualProjWeighting` now skip rows of the input Gramian whose diagonal entry
+  is zero (corresponding to fully-zero Jacobian rows, e.g. structurally inactive losses,
+  `epsilon`-pruned rows from `jd_backward`, or masked per-sample losses in IWRM). The dual-cone
+  projection runs on the reduced Gramian restricted to the non-zero rows; entries of the returned
+  weight vector at trivial positions are filled with zeros. The aggregated gradient is unchanged
+  because trivial-row weights are always multiplied against zero Jacobian rows.
+
 ## [0.15.0] - 2026-06-15
 
 ### Added

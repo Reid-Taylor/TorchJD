@@ -8,7 +8,11 @@ skip_if_deps_not_installed(QuadprogProjector)
 import torch
 from pytest import mark
 from torch import Tensor
-from utils.tensors import ones_
+from torch.testing import assert_close
+from utils.tensors import ones_, randn_, tensor_, zeros_
+
+from torchjd._linalg import DualConeProjector, PSDMatrix
+from torchjd.aggregation._upgrad import UPGradWeighting
 
 from ._asserts import (
     assert_expected_structure,
@@ -95,3 +99,68 @@ def test_projector_setter_updates_value() -> None:
     A.projector = new_projector
     assert A.projector is new_projector
     assert A.gramian_weighting.projector is new_projector
+
+
+class _RaisingProjector(DualConeProjector):
+    """Test helper that fails the test if the projector is ever invoked."""
+
+    def __call__(self, U: Tensor, G: PSDMatrix) -> Tensor:
+        raise AssertionError(
+            f"Projector should not be called on a fully-zero Gramian. "
+            f"Got U with shape {tuple(U.shape)} and G with shape {tuple(G.shape)}.",
+        )
+
+
+def test_skip_trivial_rows_weight_is_zero_at_trivial_position() -> None:
+    """
+    When a Jacobian row is fully zero, the corresponding entry of the returned weights must be
+    exactly zero (it carries no useful information and would be multiplied against a zero row).
+    """
+
+    J = torch.cat([randn_(3, 5), zeros_(1, 5)], dim=0)
+    gramian = J @ J.T
+
+    weights = UPGradWeighting()(gramian)
+
+    assert weights[3].item() == 0.0
+
+
+def test_skip_trivial_rows_aggregated_gradient_matches_reduced() -> None:
+    """
+    With a constant pref vector (whose semantics do not depend on the row count), aggregating a
+    Jacobian that has a trivial row must give the same gradient as aggregating the
+    trivial-row-removed Jacobian with the pref vector sliced accordingly.
+    """
+
+    pref_full = tensor_([0.3, 0.7, 0.5, 0.4])
+    pref_reduced = tensor_([0.3, 0.7, 0.4])
+
+    J_full = torch.stack(
+        [
+            randn_(6),
+            randn_(6),
+            zeros_(6),  # trivial row
+            randn_(6),
+        ],
+    )
+    J_reduced = torch.stack([J_full[0], J_full[1], J_full[3]])
+
+    weights_full = UPGradWeighting(pref_vector=pref_full)(J_full @ J_full.T)
+    weights_reduced = UPGradWeighting(pref_vector=pref_reduced)(J_reduced @ J_reduced.T)
+
+    assert weights_full[2].item() == 0.0
+    assert_close(weights_full @ J_full, weights_reduced @ J_reduced)
+
+
+def test_skip_trivial_rows_all_zero_gramian_short_circuits_projector() -> None:
+    """
+    When every Jacobian row is zero, the projector must be bypassed entirely (it would receive a
+    degenerate problem) and the returned weight vector must be zero.
+    """
+
+    gramian = zeros_(4, 4)
+    weighting = UPGradWeighting(projector=_RaisingProjector())
+
+    weights = weighting(gramian)
+
+    assert_close(weights, zeros_(4))

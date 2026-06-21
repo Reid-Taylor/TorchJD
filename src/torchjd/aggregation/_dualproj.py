@@ -1,3 +1,6 @@
+from typing import cast
+
+import torch
 from torch import Tensor
 
 from torchjd._linalg import DualConeProjector, projector_or_default
@@ -20,6 +23,15 @@ class DualProjWeighting(_GramianWeighting, _NonDifferentiable):
     :param pref_vector: The preference vector to use. If not provided, defaults to
         :math:`\begin{bmatrix} \frac{1}{m} & \dots & \frac{1}{m} \end{bmatrix}^T \in \mathbb{R}^m`.
     :param projector: The :class:`~torchjd.linalg.DualConeProjector` used to compute the projection.
+
+    .. note::
+        Rows of the input Gramian whose diagonal entry is zero correspond to loss "slots" whose
+        Jacobian row is fully zero (e.g. structurally inactive losses, ``epsilon``-pruned rows from
+        :func:`~torchjd.autojac.jd_backward`, or masked per-sample losses in IWRM). The
+        projection is performed on the reduced Gramian restricted to the non-zero rows, and the
+        corresponding entries of the returned weight vector are filled with zeros. The resulting
+        aggregated gradient is unchanged because trivial-row weights are always multiplied against
+        zero Jacobian rows.
     """
 
     def __init__(
@@ -32,9 +44,21 @@ class DualProjWeighting(_GramianWeighting, _NonDifferentiable):
         self.projector = projector_or_default(projector)
 
     def forward(self, gramian: PSDMatrix, /) -> Tensor:
-        u = self.weighting(gramian)
-        w = self.projector(u, gramian)
-        return w
+        inner_weights = self.weighting(gramian)
+        active = (gramian.diagonal() > 0).nonzero(as_tuple=True)[0]
+        m = gramian.shape[0]
+
+        if active.numel() == m:
+            return self.projector(inner_weights, gramian)
+
+        if active.numel() == 0:
+            return torch.zeros(m, device=gramian.device, dtype=gramian.dtype)
+
+        g_reduced = gramian.index_select(0, active).index_select(1, active)
+        u_reduced = inner_weights.index_select(0, active)
+        w_reduced = self.projector(u_reduced, cast(PSDMatrix, g_reduced))
+        result = torch.zeros(m, device=gramian.device, dtype=gramian.dtype)
+        return result.index_copy_(0, active, w_reduced)
 
     @property
     def pref_vector(self) -> Tensor | None:
