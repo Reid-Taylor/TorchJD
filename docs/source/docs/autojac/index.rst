@@ -10,5 +10,7 @@ autojac
 
     backward.rst
     mtl_backward.rst
+    jd_backward.rst
     jac.rst
     jac_to_grad.rst
+    incidence.rst

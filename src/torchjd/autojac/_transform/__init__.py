@@ -5,6 +5,7 @@ from ._grad import Grad
 from ._init import Init
 from ._jac import Jac
 from ._ordered_set import OrderedSet
+from ._row_ops import _EpsilonPruneRows, _ExpandRows, _SliceRows
 from ._select import Select
 from ._stack import Stack
 
@@ -22,4 +23,7 @@ __all__ = [
     "Select",
     "Stack",
     "Transform",
+    "_EpsilonPruneRows",
+    "_ExpandRows",
+    "_SliceRows",
 ]

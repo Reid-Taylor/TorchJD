@@ -6,8 +6,18 @@ used.
 """
 
 from ._backward import backward
+from ._incidence import Incidence, build_incidence
 from ._jac import jac
 from ._jac_to_grad import jac_to_grad
+from ._jd_backward import jd_backward
 from ._mtl_backward import mtl_backward
 
-__all__ = ["backward", "jac", "jac_to_grad", "mtl_backward"]
+__all__ = [
+    "Incidence",
+    "backward",
+    "build_incidence",
+    "jac",
+    "jac_to_grad",
+    "jd_backward",
+    "mtl_backward",
+]
